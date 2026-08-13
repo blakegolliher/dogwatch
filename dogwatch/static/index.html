@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dogwatch</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐕</text></svg>">
+</head>
+<body>
+<header>
+  <div class="brand">🐕 <b>Dogwatch</b> <span class="tagline">who owns what · what changed · what was deleted</span></div>
+  <div id="health" class="health">connecting…</div>
+</header>
+
+<nav id="tabs">
+  <button data-tab="user" class="active">User activity</button>
+  <button data-tab="modified">Modified</button>
+  <button data-tab="owners">Owners</button>
+  <button data-tab="deleted">Deleted</button>
+  <button data-tab="ops">Ops</button>
+  <button data-tab="file">File history</button>
+  <button data-tab="report">Report</button>
+  <button data-tab="query">Query</button>
+</nav>
+
+<section id="forms">
+  <form id="form-user" class="tabform active">
+    <label>User <input name="user" required autocomplete="off" data-suggest="user" placeholder="blake"></label>
+    <label>Days <input name="days" type="number" value="10" min="0.1" step="any"></label>
+    <label>Path <input name="path" value="/" autocomplete="off" data-suggest="path"></label>
+    <button type="submit">Run</button>
+  </form>
+
+  <form id="form-modified" class="tabform">
+    <label>User <input name="user" autocomplete="off" data-suggest="user" placeholder="(any)"></label>
+    <label>Since <input name="since" placeholder="2026-08-01"></label>
+    <label>Days <input name="days" type="number" min="0.1" step="any" placeholder="7"></label>
+    <label>Path <input name="path" value="/" autocomplete="off" data-suggest="path"></label>
+    <label>Ext <input name="ext" placeholder="log" size="6"></label>
+    <label>Name <input name="name" placeholder="substring" size="10"></label>
+    <label>Limit <input name="limit" type="number" min="1" placeholder="100" size="6"></label>
+    <button type="submit">Run</button>
+  </form>
+
+  <form id="form-owners" class="tabform">
+    <label>Path <input name="path" value="/" autocomplete="off" data-suggest="path" class="wide"></label>
+    <label>Days <input name="days" type="number" min="0.1" step="any" placeholder="(all time)"></label>
+    <button type="submit">Run</button>
+  </form>
+
+  <form id="form-deleted" class="tabform">
+    <label>Days <input name="days" type="number" value="7" min="0.1" step="any"></label>
+    <label>User <input name="user" autocomplete="off" data-suggest="user" placeholder="(any)"></label>
+    <label>Path <input name="path" value="/" autocomplete="off" data-suggest="path"></label>
+    <label>Source
+      <select name="source">
+        <option value="auto">auto</option>
+        <option value="catalog">catalog (snapshot diff)</option>
+        <option value="audit">audit (delete events)</option>
+      </select>
+    </label>
+    <label>Limit <input name="limit" type="number" min="1" placeholder="100" size="6"></label>
+    <button type="submit">Run</button>
+    <div class="hint">auto uses the catalog snapshot diff and falls back to audit-DB delete events
+      when the path is too broad or snapshot history is too short for the window</div>
+  </form>
+
+  <form id="form-ops" class="tabform">
+    <label>User <input name="user" autocomplete="off" data-suggest="user" placeholder="(any)"></label>
+    <label>Path <input name="path" value="/" autocomplete="off" data-suggest="path"></label>
+    <label>Days <input name="days" type="number" value="1" min="0.01" step="any"></label>
+    <label>Op
+      <select name="op">
+        <option value="">(all)</option>
+        <option value="read">read</option>
+        <option value="write">write</option>
+        <option value="delete">delete</option>
+        <option value="other">other</option>
+      </select>
+    </label>
+    <label>Limit <input name="limit" type="number" min="1" placeholder="100" size="6"></label>
+    <button type="submit">Run</button>
+    <div class="hint">operations from the audit DB (who did what) — bounded by audit retention,
+      unlike the catalog tabs which reflect ownership/state</div>
+  </form>
+
+  <form id="form-file" class="tabform">
+    <label>File path <input name="path" required autocomplete="off" data-suggest="path" placeholder="/foo/bar.dat" class="wide"></label>
+    <button type="submit">Run</button>
+  </form>
+
+  <form id="form-report" class="tabform">
+    <label>User <input name="user" required autocomplete="off" data-suggest="user" placeholder="blake"></label>
+    <label>Days <input name="days" type="number" value="10" min="0.1" step="any"></label>
+    <label>Path <input name="path" value="/" autocomplete="off" data-suggest="path"></label>
+    <button type="submit">Run</button>
+  </form>
+
+  <form id="form-query" class="tabform">
+    <label class="grow">Query <input name="q" required autocomplete="off" class="wide mono"
+      placeholder='deleted AND user=blake AND days=30'></label>
+    <button type="submit">Run</button>
+    <div class="hint">terms are AND-ed · modes: deleted, modified, owners, user, report ·
+      keys: user, path, since, until, days, ext, name, limit</div>
+  </form>
+</section>
+
+<main id="results"><div class="placeholder">Pick a query above — or try
+  <a href="#" data-example="user">blake's last 10 days</a>,
+  <a href="#" data-example="deleted">recent deletions</a>, or
+  <a href="#" data-example="file">the history of /foo/bar.dat</a>.
+</div></main>
+
+<footer id="foot"></footer>
+<script src="app.js"></script>
+</body>
+</html>

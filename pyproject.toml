@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dogwatch"
+version = "0.1.0"
+description = "Audit-style queries over the VAST Catalog: who owns what, what changed, what was deleted (vastdb SDK + FastAPI)"
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.10"
+dependencies = [
+    "fastapi>=0.110,<2",
+    "uvicorn>=0.27,<1",
+    "vastdb>=1.1,<3",
+    "pyarrow>=14,<24",
+    "numpy>=1.24,<3",
+    "anyio>=4,<5",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8,<10",
+    "httpx>=0.27,<1",
+    "ruff>=0.4,<1",
+]
+
+[project.scripts]
+dogwatch = "dogwatch.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["dogwatch*"]
+
+[tool.setuptools.package-data]
+dogwatch = ["static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "SIM", "I", "UP", "C4", "PIE", "RUF", "N"]
