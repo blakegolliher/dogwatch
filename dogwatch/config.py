@@ -84,8 +84,9 @@ class Config:
 
     # Snapshot handling. The catalog is re-indexed from periodic snapshots;
     # dogwatch's time-travel queries (deleted, file history) read older
-    # snapshots directly.
-    snapshot_prefix: str = "big_catalog"
+    # snapshots directly. The name prefix varies by VAST release (big_catalog_*,
+    # bc_table_*); empty means "any snapshot with a parseable timestamp".
+    snapshot_prefix: str = ""
     snapshot_poll: float = 60.0
     history_max_snapshots: int = 24  # per-file history point lookups
 
@@ -202,7 +203,7 @@ def load_config(env_file: Path | None = None) -> Config:
         scan_row_cap=_env_num("DOGWATCH_SCAN_ROW_CAP", int, 500_000),
         result_limit_default=_env_num("DOGWATCH_RESULT_LIMIT_DEFAULT", int, 100),
         result_limit_max=_env_num("DOGWATCH_RESULT_LIMIT_MAX", int, 10_000),
-        snapshot_prefix=_env("DOGWATCH_SNAPSHOT_PREFIX", "big_catalog"),
+        snapshot_prefix=_env("DOGWATCH_SNAPSHOT_PREFIX", ""),
         snapshot_poll=_env_num("DOGWATCH_SNAPSHOT_POLL", float, 60.0),
         ops_time_budget=_env_num("DOGWATCH_OPS_TIME_BUDGET", float, 30.0),
         ops_rpc_pushdown=_env_bool("DOGWATCH_OPS_RPC_PUSHDOWN", True),

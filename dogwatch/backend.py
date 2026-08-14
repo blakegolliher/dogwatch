@@ -63,6 +63,16 @@ def _drop_sorted_columns_rpc_noise(record: logging.LogRecord) -> bool:
     return "Can't list sorted columns" not in record.getMessage()
 
 
+def _drop_expected_rollback_noise(record: logging.LogRecord) -> bool:
+    """The SDK logs a full traceback whenever a transaction exits on an
+    exception. Two exception families are dogwatch control flow, not
+    failures — an early consumer exit (row cap / time budget) and a pushdown
+    rejection about to be retried without the rich predicate — and both are
+    already handled (or re-raised) by dogwatch itself."""
+    exc = record.exc_info[1] if record.exc_info else None
+    return not isinstance(exc, (GeneratorExit, *_PUSHDOWN_ERRORS))
+
+
 def _silence_sdk_noise():
     sdk_log = logging.getLogger("vastdb.table")
     if _drop_sdk_concurrency_notice not in sdk_log.filters:
@@ -70,6 +80,53 @@ def _silence_sdk_noise():
     err_log = logging.getLogger("vastdb.errors")
     if _drop_sorted_columns_rpc_noise not in err_log.filters:
         err_log.addFilter(_drop_sorted_columns_rpc_noise)
+    tx_log = logging.getLogger("vastdb.transaction")
+    if _drop_expected_rollback_noise not in tx_log.filters:
+        tx_log.addFilter(_drop_expected_rollback_noise)
+
+
+def _graceful_batches(table, columns, predicate, config):
+    """Iterate a table scan, cancelling server-side work on early close.
+
+    Abandoning the SDK's reader mid-scan (row cap, time budget, first-match
+    lookup) leaves its worker threads fetching splits for a transaction that
+    is about to roll back — every one then fails loudly with
+    TabularTxNotFound. The SDK has a cooperative stop signal, but only on the
+    private single-table entry point; when available, an early close sets the
+    signal and drains the workers while the transaction is still alive, so
+    the scan winds down silently. Falls back to the public select() (and the
+    noisy abandon) if the SDK shape changes.
+    """
+    stop = None
+    try:
+        stop = threading.Event()
+        _schema, batches = table._select_single_table(
+            table.arrow_schema,
+            columns=columns,
+            predicate=predicate,
+            config=config,
+            external_stop_event=stop,
+        )
+    except (AttributeError, TypeError):
+        # AttributeError/TypeError = the private API moved; anything the
+        # predicate itself raises re-raises identically from select().
+        stop = None
+        batches = iter(table.select(columns=columns, predicate=predicate, config=config))
+    try:
+        # NOT `yield from`: delegation would close `batches` before the
+        # handler below sets the stop signal, and an unsignalled close
+        # drains the entire remaining scan.
+        for batch in batches:  # noqa: UP028
+            yield batch
+    except GeneratorExit:
+        if stop is not None:
+            stop.set()
+            try:
+                for _ in batches:  # workers exit on the signal; drain is short
+                    pass
+            except Exception:
+                pass
+        raise
 
 
 def list_catalog_snapshots(api, prefix: str) -> list[Snapshot]:
@@ -83,20 +140,21 @@ def list_catalog_snapshots(api, prefix: str) -> list[Snapshot]:
     names: list[str] = []
     token = None
     while True:
+        kwargs = {"name_prefix": prefix} if prefix else {}
         page, truncated, token = api.list_snapshots(
-            bucket=CATALOG_BUCKET, name_prefix=prefix, next_token=token
+            bucket=CATALOG_BUCKET, next_token=token, **kwargs
         )
         names.extend(page)
         if not truncated or not page:
             break
-    snaps = []
+    by_ts: dict[float, Snapshot] = {}
     for raw in names:
         name = raw.strip("/").removeprefix(".snapshot/")
         ts = parse_snapshot_ts(name)
-        if ts is not None:
-            snaps.append(Snapshot(name, ts))
-    snaps.sort(key=lambda s: s.ts)
-    return snaps
+        # Manual snapshots can coincide with the indexer's own; one per instant.
+        if ts is not None and ts not in by_ts:
+            by_ts[ts] = Snapshot(name, ts)
+    return sorted(by_ts.values(), key=lambda s: s.ts)
 
 
 def _merge_streams(started):
@@ -310,12 +368,18 @@ class VastBackend:
 
     def _run(self, predicate, columns: list[str], epoch: str | None) -> Iterator[pa.RecordBatch]:
         with self.session.transaction() as tx:
-            reader = self._catalog(tx, epoch).select(
-                columns=columns, predicate=predicate, config=self._query_config()
+            scan = _graceful_batches(
+                self._catalog(tx, epoch), columns, predicate, self._query_config()
             )
-            for batch in reader:
-                if batch.num_rows:
-                    yield batch
+            try:
+                for batch in scan:
+                    if batch.num_rows:
+                        yield batch
+            except GeneratorExit:
+                # Early consumer exit: cancel the scan while the transaction
+                # is still alive, then let it commit like any finished read.
+                scan.close()
+                return
 
     def lookup(
         self,
@@ -490,14 +554,19 @@ class VastBackend:
             # s3_bucket_name rides along solely to absolutize S3 event paths
             # (their view_path is null); normalize() drops it again.
             with self.session.transaction() as tx:
-                reader = self._audit_table(tx).select(
-                    columns=[*OPS_COLUMNS, "s3_bucket_name"],
-                    predicate=pred,
-                    config=self._query_config(),
+                scan = _graceful_batches(
+                    self._audit_table(tx),
+                    [*OPS_COLUMNS, "s3_bucket_name"],
+                    pred,
+                    self._query_config(),
                 )
-                for batch in reader:
-                    if batch.num_rows:
-                        yield batch
+                try:
+                    for batch in scan:
+                        if batch.num_rows:
+                            yield batch
+                except GeneratorExit:
+                    scan.close()  # cancel in-tx, then commit normally
+                    return
 
         # Pre-flight every plan's first batch BEFORE yielding anything: a
         # pushdown rejection discovered after scan A's rows were already

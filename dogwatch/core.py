@@ -204,7 +204,10 @@ def match_login(login: str | None, user: str) -> bool:
         return False
     return login.split("@", 1)[0] == user
 
-_SNAP_TS_RE = re.compile(r"(\d{4})-(\d{2})-(\d{2})_(\d{2})_(\d{2})_(\d{2})_UTC$")
+# Catalog snapshot names embed a UTC timestamp but the surrounding convention
+# varies by release: big_catalog_2026-08-12_10_30_00_UTC, bc_table_2026-08-13_17_31_46,
+# and manual snapshots like <name>-2026-08-14_14_16_36.
+_SNAP_TS_RE = re.compile(r"[-_](\d{4})-(\d{2})-(\d{2})_(\d{2})_(\d{2})_(\d{2})(?:_UTC)?$")
 
 
 @dataclass(frozen=True)
